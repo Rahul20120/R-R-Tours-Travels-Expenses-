@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<title>R & R Tours & Travels</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f1f5f9;color:#0f172a}
+header{background:linear-gradient(135deg,#0f172a,#172554,#1e3a8a);color:#fff;padding:20px 14px 22px;text-align:center;position:sticky;top:0;z-index:5;box-shadow:0 5px 18px #0003}
+.brand-title{font-size:25px;font-weight:900;letter-spacing:.3px}.brand-subtitle{margin-top:9px;font-size:14px;font-weight:800;letter-spacing:.6px}
+.brand-subtitle span{display:inline-block;padding:7px 15px;border-radius:999px;background:linear-gradient(90deg,#22c55e,#06b6d4,#8b5cf6,#f59e0b);background-size:300% 300%;animation:g 5s ease infinite;color:#fff}
+@keyframes g{0%{background-position:0 50%}50%{background-position:100% 50%}100%{background-position:0 50%}}
+main{max-width:650px;margin:auto;padding:14px}.card{background:#fff;border-radius:18px;padding:15px;margin-bottom:14px;box-shadow:0 4px 16px #00000012;border:1px solid #e2e8f0}
+label{font-size:12px;font-weight:700;display:block;margin:10px 0 5px}select,input,button{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;background:#fff}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.quick button{font-size:13px;font-weight:700;padding:14px 5px}.quick button.active{background:#0f172a;color:#fff}
+.save{background:linear-gradient(90deg,#16a34a,#059669);color:#fff;border:0;font-weight:900;margin-top:14px}.logout{background:#e2e8f0;border:0}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{background:#f8fafc;border-radius:12px;padding:12px}.stat b{display:block;font-size:19px;margin-top:4px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #e2e8f0;font-size:13px}.row:last-child{border:0}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.secondary{background:#e2e8f0;border:0}.notice{font-size:12px;background:#eff6ff;color:#1e40af;padding:10px;border-radius:10px}
+.hidden{display:none}.error{color:#b91c1c;background:#fef2f2;padding:10px;border-radius:10px;font-size:13px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand-title">R &amp; R Tours &amp; Travels</div>
+  <div class="brand-subtitle"><span>Daily Vehicle Expenses Tracker</span></div>
+</header>
+<main>
+<section id="loginCard" class="card">
+  <div class="notice"><b>Secure Online App</b><br>Sign in to save and view your R&amp;R expense records online.</div>
+  <label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Your Supabase login email">
+  <label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password">
+  <button class="save" onclick="login()">LOGIN</button>
+  <div id="loginError" class="error hidden"></div>
+</section>
+
+<section id="app" class="hidden">
+<div class="card">
+<div class="notice">☁️ Connected to secure online database.</div>
+<label>Driver</label><select id="driver"><option>Manoj</option><option>Nishad</option></select>
+<label>Vehicle</label><select id="vehicle"></select>
+<label>Expense Type</label><div class="quick" id="quick"></div><input type="hidden" id="type">
+<label>Amount (₹)</label><input id="amount" type="number" inputmode="decimal" min="0" placeholder="Enter amount">
+<label>Remark (optional)</label><input id="remark" placeholder="e.g. Salary Advance">
+<button class="save" onclick="saveEntry()">SAVE EXPENSE</button>
+</div>
+
+<div class="card"><b>📊 Today's Summary</b><div class="stats" id="stats"></div></div>
+<div class="card"><b>Recent Entries</b><div id="entries"></div></div>
+<div class="card"><div class="actions"><button class="secondary" onclick="exportCSV()">⬇️ Export CSV</button><button class="logout" onclick="logout()">Logout</button></div></div>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = "https://zgvkzezvndgxbvfxbcoq.supabase.co";
+const SUPABASE_KEY = "sb_publishable_4jpQsCDwbRBOVaW9kxqvow_i3qm-7cm";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const vehicles=["MH 14 LL 5359","MH 14 LL 5516","MH 14 LL 5302","MH 14 LL 5471","MH 14 LL 5370"];
+const types=["CNG","Petrol","Toll","Washing","Puncture","Other Expense","Advance"];
+const vehicleEl=document.getElementById("vehicle"), quick=document.getElementById("quick");
+vehicles.forEach(x=>vehicleEl.add(new Option(x,x)));
+types.forEach(x=>{const b=document.createElement("button");b.textContent=x;b.onclick=()=>{document.getElementById("type").value=x;[...quick.children].forEach(z=>z.classList.remove("active"));b.classList.add("active")};quick.appendChild(b)});
+
+function localDateKey(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+function money(n){return "₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2})}
+function showError(msg){const e=document.getElementById("loginError");e.textContent=msg;e.classList.remove("hidden")}
+async function login(){
+  document.getElementById("loginError").classList.add("hidden");
+  const email=document.getElementById("email").value.trim(), password=document.getElementById("password").value;
+  if(!email||!password)return showError("Enter email and password.");
+  const {error}=await supabaseClient.auth.signInWithPassword({email,password});
+  if(error)return showError(error.message);
+  await showApp();
+}
+async function logout(){await supabaseClient.auth.signOut();document.getElementById("app").classList.add("hidden");document.getElementById("loginCard").classList.remove("hidden")}
+async function showApp(){document.getElementById("loginCard").classList.add("hidden");document.getElementById("app").classList.remove("hidden");await render()}
+async function saveEntry(){
+  const type=document.getElementById("type").value, amount=Number(document.getElementById("amount").value);
+  if(!type)return alert("Select expense type"); if(!Number.isFinite(amount)||amount<=0)return alert("Enter amount");
+  const {error}=await supabaseClient.from("expenses").insert({driver:document.getElementById("driver").value,vehicle_no:vehicleEl.value,expense_type:type,amount,remark:document.getElementById("remark").value.trim()});
+  if(error)return alert("Save failed: "+error.message);
+  document.getElementById("amount").value="";document.getElementById("remark").value="";document.getElementById("type").value="";[...quick.children].forEach(z=>z.classList.remove("active"));
+  await render(); alert("Saved online ✅");
+}
+async function loadEntries(){
+  const {data,error}=await supabaseClient.from("expenses").select("*").order("created_at",{ascending:false}).limit(500);
+  if(error){document.getElementById("entries").innerHTML='<div class="error">'+error.message+'</div>';return []}
+  return data||[];
+}
+async function render(){
+  const data=await loadEntries(), today=localDateKey();
+  const td=data.filter(x=>localDateKey(new Date(x.created_at))===today);
+  const total=td.reduce((s,x)=>s+Number(x.amount||0),0);
+  let stats=`<div class="stat"><small>Total</small><b>${money(total)}</b></div><div class="stat"><small>Entries</small><b>${td.length}</b></div>`;
+  types.forEach(t=>{const n=td.filter(x=>x.expense_type===t).reduce((s,x)=>s+Number(x.amount||0),0);stats+=`<div class="stat"><small>${t}</small><b>${money(n)}</b></div>`});
+  document.getElementById("stats").innerHTML=stats;
+  document.getElementById("entries").innerHTML=data.slice(0,30).map(x=>`<div class="row"><span><b>${x.expense_type}</b><br>${x.vehicle_no} · ${x.driver}<br><small>${new Date(x.created_at).toLocaleString("en-IN")}${x.remark?" · "+x.remark:""}</small></span><b>${money(x.amount)}</b></div>`).join("")||"<small>No entries yet.</small>";
+}
+async function exportCSV(){
+  const data=await loadEntries(); if(!data.length)return alert("No entries");
+  const rows=[["Date","Time","Driver","Vehicle No.","Expense Type","Amount (₹)","Remark"],...data.map(x=>{const d=new Date(x.created_at);return[d.toLocaleDateString("en-IN"),d.toLocaleTimeString("en-IN"),x.driver,x.vehicle_no,x.expense_type,x.amount,x.remark||""]})];
+  const csv=rows.map(r=>r.map(a=>`"${String(a).replaceAll('"','""')}"`).join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="RR_Daily_Expenses.csv";a.click();
+}
+supabaseClient.auth.getSession().then(({data})=>{if(data.session)showApp()});
+</script>
+</body>
+</html>
